@@ -25,7 +25,7 @@ td,th{border-top:1px solid var(--line);padding:5px;text-align:right}
 <body>
 <h1>Harvestar SKF</h1>
 <label class="btn">Pilih file CSV<input id="f" type="file" multiple></label>
-<p>File hanya dibaca di HP ini, tidak dikirim ke mana pun.</p>
+<p>File bisa dipilih dari HP atau diambil dari Drive.</p>
 <p><label>RPM mesin: <input id="rpm" type="number" inputmode="numeric" min="0" placeholder="mis. 900" style="font:inherit;width:8em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> untuk garis 1x, 2x, 3x</p>
 <p>Batas velocity (mm/s RMS): kuning mulai <input id="kuning" type="number" step="0.1" value="2.8" style="font:inherit;width:4.5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"> merah mulai <input id="merah" type="number" step="0.1" value="4.5" style="font:inherit;width:4.5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></p>
 <details style="margin:8px 0"><summary>Frekuensi bearing (grafik enveloped)</summary>
@@ -175,6 +175,50 @@ function show(name,{info,pts}){
   sel.onchange=draw;addEventListener('resize',()=>cv.isConnected&&draw());draw();
   return{name,unit,overall:+info.Overall,peak:peaks[0],el:s};
 }
+</script>
+<script>
+(()=>{
+const box=document.createElement('section');
+box.innerHTML='<h2>Ambil dari Drive</h2><p><input id="gu" type="url" placeholder="Tempel URL Web App" style="width:100%;box-sizing:border-box;padding:8px;font:inherit"></p><p><select id="gm"><option value="">Pilih motor</option></select> <button id="gr" style="font:inherit;padding:6px 12px">Muat daftar</button></p><p id="gs"></p>';
+document.querySelector('label.btn').before(box);
+const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+$('gu').value=get('url');
+async function ambil(q){
+  const r=await fetch($('gu').value.trim()+q);
+  if(!r.ok)throw 1;
+  return r.json();
+}
+async function daftar(){
+  if(!$('gu').value.trim())return;
+  set('url',$('gu').value.trim());
+  $('gs').textContent='Memuat...';
+  try{
+    const ids=await ambil('');
+    $('gm').length=1;
+    ids.forEach(i=>$('gm').add(new Option(i,i)));
+    $('gs').textContent=ids.length+' motor';
+  }catch(e){$('gs').textContent='Gagal. Cek URL dan internet.'}
+}
+$('gr').onclick=daftar;
+$('gm').onchange=async()=>{
+  const id=$('gm').value;if(!id)return;
+  $('gs').textContent='Memuat...';
+  try{
+    const list=await ambil('?motor='+encodeURIComponent(id));
+    if($('gm').value!==id)return;
+    files.clear();
+    $('rpm').value=get('rpm_'+id);
+    let gagal=0;
+    list.forEach(f=>{try{files.set(f.name,parse(f.text))}catch(e){gagal++}});
+    render();
+    $('gs').textContent=id+': '+files.size+' file'+(gagal?', '+gagal+' tidak terbaca':'');
+  }catch(e){$('gs').textContent='Gagal memuat file.'}
+};
+$('rpm').addEventListener('input',()=>{if($('gm').value)set('rpm_'+$('gm').value,$('rpm').value)});
+daftar();
+})();
 </script>
 </body>
 </html>
