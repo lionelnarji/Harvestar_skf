@@ -179,7 +179,7 @@ function show(name,{info,pts}){
 <script>
 (()=>{
 const box=document.createElement('section');
-box.innerHTML='<h2>Ambil dari Drive</h2><p><input id="gu" type="url" placeholder="Tempel URL Web App" style="width:100%;box-sizing:border-box;padding:8px;font:inherit"></p><p><select id="gm"><option value="">Pilih motor</option></select> <button id="gr" style="font:inherit;padding:6px 12px">Muat daftar</button></p><p id="gs"></p>';
+box.innerHTML='<h2>Ambil dari Drive</h2><p><input id="gu" type="url" placeholder="Tempel URL Web App" style="width:100%;box-sizing:border-box;padding:8px;font:inherit"></p><p><select id="gm"><option value="">Pilih motor</option></select> <button id="gr" style="font:inherit;padding:6px 12px">Muat daftar</button></p><p><select id="gf" style="width:100%;box-sizing:border-box;padding:8px"><option value="">Pilih file</option></select></p><p id="gs"></p>';
 document.querySelector('label.btn').before(box);
 const $=id=>document.getElementById(id);
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
@@ -201,19 +201,32 @@ async function daftar(){
     $('gs').textContent=ids.length+' motor';
   }catch(e){$('gs').textContent='Gagal. Cek URL dan internet.'}
 }
+let isi=[];
+$('gf').onchange=()=>{
+  const v=$('gf').value;
+  files.clear();
+  let gagal=0;
+  (v===''?[]:v==='semua'?isi:[isi[v]]).forEach(f=>{try{files.set(f.name,parse(f.text))}catch(e){gagal++}});
+  render();
+  $('gs').textContent=gagal?gagal+' file tidak terbaca':'';
+};
 $('gr').onclick=daftar;
 $('gm').onchange=async()=>{
-  const id=$('gm').value;if(!id)return;
+  const id=$('gm').value;
+  isi=[];$('gf').length=1;files.clear();render();
+  if(!id)return;
   $('gs').textContent='Memuat...';
   try{
     const list=await ambil('?motor='+encodeURIComponent(id));
     if($('gm').value!==id)return;
     files.clear();
     $('rpm').value=get('rpm_'+id);
-    let gagal=0;
-    list.forEach(f=>{try{files.set(f.name,parse(f.text))}catch(e){gagal++}});
+    isi=list;
+    $('gf').length=1;
+    list.forEach((f,i)=>$('gf').add(new Option(f.name,i)));
+    if(list.length>1)$('gf').add(new Option('Semua file','semua'));
     render();
-    $('gs').textContent=id+': '+files.size+' file'+(gagal?', '+gagal+' tidak terbaca':'');
+    $('gs').textContent=id+': '+list.length+' file. Pilih file yang mau dilihat.';
   }catch(e){$('gs').textContent='Gagal memuat file.'}
 };
 $('rpm').addEventListener('input',()=>{if($('gm').value)set('rpm_'+$('gm').value,$('rpm').value)});
