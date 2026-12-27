@@ -73,10 +73,17 @@ function render(){
   add(out,'p',files.size+' file terbuka. Tekan "Pilih file CSV" lagi untuk menambah.');
   const del=add(out,'button','Hapus semua');
   del.style.cssText='font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)';
-  del.onclick=()=>{files.clear();render()};
+  del.onclick=()=>{files.clear();document.querySelectorAll('#gf input').forEach(c=>c.checked=false);render()};
   const sum=add(out,'section'),rows=[];
   for(const [name,d] of files)rows.push(show(name,d));
   summary(sum,rows);
+}
+// nilai di sekitar frekuensi f: pakai puncak asli, kalau cuma lereng pakai titik terdekat
+function nilaiDi(pts,f,step){
+  const i=pts.reduce((b,p,j)=>Math.abs(p[0]-f)<Math.abs(pts[b][0]-f)?j:b,0);
+  if(Math.abs(pts[i][0]-f)>step)return null;
+  const puncak=pts.filter((p,j)=>j>0&&j<pts.length-1&&Math.abs(p[0]-f)<=step&&p[1]>pts[j-1][1]&&p[1]>=pts[j+1][1]);
+  return puncak.length?Math.max(...puncak.map(p=>p[1])):pts[i][1];
 }
 function summary(s,rows){
   add(s,'h2','Ringkasan');
@@ -140,8 +147,8 @@ function show(name,{info,pts}){
     const f1=+rpmIn.value/60,step=pts[1]?pts[1][0]-pts[0][0]:1,info1=[];
     if(f1>0)for(let n=1;n<=3;n++){
       const f=f1*n;
-      const dekat=pts.filter(p=>Math.abs(p[0]-f)<=step);
-      if(dekat.length)info1.push(n+'x ('+(+f.toFixed(1))+' Hz): '+Math.max(...dekat.map(p=>p[1])).toFixed(4));
+      const nilai=nilaiDi(pts,f,step);
+      if(nilai!==null)info1.push(n+'x ('+(+f.toFixed(1))+' Hz): '+nilai.toFixed(4));
       if(f>lim)continue;
       g.strokeStyle=g.fillStyle=['#d9480f','#2b8a3e','#9c36b5'][n-1];g.lineWidth=1;g.setLineDash([4,3]);
       g.beginPath();g.moveTo(X(f),10);g.lineTo(X(f),H-22);g.stroke();g.setLineDash([]);
@@ -152,8 +159,8 @@ function show(name,{info,pts}){
     if(f1>0&&unit.includes('gE'))BRG.forEach((k,j)=>{
       const f=+el(k).value*f1;
       if(!(f>0))return;
-      const dekat=pts.filter(p=>Math.abs(p[0]-f)<=step);
-      if(dekat.length)info2.push(k+' ('+(+f.toFixed(1))+' Hz): '+Math.max(...dekat.map(p=>p[1])).toFixed(4));
+      const nilai=nilaiDi(pts,f,step);
+      if(nilai!==null)info2.push(k+' ('+(+f.toFixed(1))+' Hz): '+nilai.toFixed(4));
       g.strokeStyle=g.fillStyle=['#c2255c','#0c8599','#e67700','#5c940d'][j];g.lineWidth=1;
       for(let h=1;h<=3&&f*h<=lim;h++){
         g.setLineDash(h==1?[]:[2,4]);
@@ -179,11 +186,14 @@ function show(name,{info,pts}){
 <script>
 (()=>{
 const box=document.createElement('section');
-box.innerHTML='<h2>Ambil dari Drive</h2><p><input id="gu" type="url" placeholder="Tempel URL Web App" style="width:100%;box-sizing:border-box;padding:8px;font:inherit"></p><p><select id="gm"><option value="">Pilih motor</option></select> <button id="gr" style="font:inherit;padding:6px 12px">Muat daftar</button></p><div id="gf" style="max-height:220px;overflow:auto"></div><p id="gs"></p>';
+box.innerHTML='<h2>Ambil dari Drive</h2><p><input id="gu" type="url" placeholder="Tempel URL Web App" style="width:100%;box-sizing:border-box;padding:8px;font:inherit"></p><p><select id="gm"><option value="">Pilih motor</option></select> <button id="gr" style="font:inherit;padding:6px 12px">Muat daftar</button></p><button id="gt" style="font:inherit;padding:6px 12px;margin-bottom:6px"></button><div id="gf" style="max-height:220px;overflow:auto"></div><p id="gs"></p>';
 document.querySelector('label.btn').before(box);
 const $=id=>document.getElementById(id);
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
 const set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const atur=tutup=>{$('gf').hidden=tutup;$('gt').textContent=tutup?'▶ Tampilkan daftar':'▼ Sembunyikan daftar'};
+$('gt').onclick=()=>atur(!$('gf').hidden);
+atur(false);
 $('gu').value=get('url');
 async function ambil(q){
   const r=await fetch($('gu').value.trim()+q);
@@ -223,7 +233,7 @@ $('gf').onchange=e=>{
 $('gr').onclick=daftar;
 $('gm').onchange=async()=>{
   const id=$('gm').value;
-  isi=[];$('gf').textContent='';files.clear();render();
+  isi=[];$('gf').textContent='';files.clear();render();atur(false);
   if(!id)return;
   $('gs').textContent='Memuat...';
   try{
