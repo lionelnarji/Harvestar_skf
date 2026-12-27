@@ -26,19 +26,58 @@ td,th{border-top:1px solid var(--line);padding:5px;text-align:right}
 <h1>Harvestar SKF</h1>
 <label class="btn">Pilih file CSV<input id="f" type="file" multiple></label>
 <p>File hanya dibaca di HP ini, tidak dikirim ke mana pun.</p>
+<p><label>RPM mesin: <input id="rpm" type="number" inputmode="numeric" min="0" placeholder="mis. 900" style="font:inherit;width:8em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> untuk garis 1x, 2x, 3x</p>
+<p>Batas velocity (mm/s RMS): kuning mulai <input id="kuning" type="number" step="0.1" value="2.8" style="font:inherit;width:4.5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"> merah mulai <input id="merah" type="number" step="0.1" value="4.5" style="font:inherit;width:4.5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></p>
+<details style="margin:8px 0"><summary>Frekuensi bearing (grafik enveloped)</summary>
+<p>Isi kelipatan terhadap 1x (frekuensi Hz dibagi RPM/60):</p>
+<p><label>BPFO <input id="BPFO" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>BPFI <input id="BPFI" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>BSF <input id="BSF" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>FTF <input id="FTF" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> </p>
+<p>Atau hitung dari ukuran bearing (cincin luar diam):</p>
+<p><label>Jumlah bola <input id="nb" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>Diameter bola (mm) <input id="db" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>Diameter pitch (mm) <input id="dp" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> <label>Sudut kontak (°) <input id="sk" type="number" step="any" min="0" style="font:inherit;width:5em;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg)"></label> </p>
+<p><button id="hitung" style="font:inherit;padding:8px 14px">Hitung</button></p></details>
 <div id="out"></div>
 <script>
 const out=document.getElementById('out');
+const files=new Map();
+const rpmIn=document.getElementById('rpm');
+rpmIn.oninput=()=>dispatchEvent(new Event('resize'));
+const BRG=['BPFO','BPFI','BSF','FTF'],el=id=>document.getElementById(id);
+BRG.forEach(k=>el(k).oninput=rpmIn.oninput);
+el('hitung').onclick=()=>{
+  const n=+el('nb').value,d=+el('db').value,D=+el('dp').value;
+  if(!(n>0&&d>0&&D>d)){alert('Isi jumlah bola, diameter bola, dan diameter pitch (lebih besar dari bola).');return}
+  const r=d/D*Math.cos((+el('sk').value||0)*Math.PI/180);
+  const v=[n/2*(1-r),n/2*(1+r),D/(2*d)*(1-r*r),(1-r)/2];
+  BRG.forEach((k,i)=>el(k).value=v[i].toFixed(3));
+  rpmIn.oninput();
+};
 document.getElementById('f').onchange=async e=>{
-  out.textContent='';
-  const sum=add(out,'section'),rows=[];
-  for(const file of e.target.files){
-    try{ rows.push(show(file.name,parse(await file.text()))); }
-    catch(err){ const s=add(out,'section'); add(s,'h2',file.name); add(s,'p','File ini tidak bisa dibaca sebagai CSV SKF.'); }
+  for(const file of [...e.target.files]){
+    try{ files.set(file.name,parse(await file.text())); }
+    catch(err){ alert(file.name+' tidak bisa dibaca sebagai CSV SKF.'); }
   }
   e.target.value='';
-  summary(sum,rows);
+  render();
 };
+function warnai(el,unit,v){
+  if(!unit.includes('mm/s')||!isFinite(v))return;
+  const k=+document.getElementById('kuning').value,m=+document.getElementById('merah').value;
+  if(!(k>0&&m>k))return;
+  const [bg,teks]=v>=m?['#c92a2a','MERAH']:v>=k?['#f59f00','KUNING']:['#2b8a3e','HIJAU'];
+  el.textContent+=' '+teks;
+  el.style.background=bg;el.style.color=bg==='#f59f00'?'#000':'#fff';
+}
+document.getElementById('kuning').onchange=document.getElementById('merah').onchange=()=>render();
+function render(){
+  out.textContent='';
+  if(!files.size)return;
+  add(out,'p',files.size+' file terbuka. Tekan "Pilih file CSV" lagi untuk menambah.');
+  const del=add(out,'button','Hapus semua');
+  del.style.cssText='font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)';
+  del.onclick=()=>{files.clear();render()};
+  const sum=add(out,'section'),rows=[];
+  for(const [name,d] of files)rows.push(show(name,d));
+  summary(sum,rows);
+}
 function summary(s,rows){
   add(s,'h2','Ringkasan');
   add(s,'p','Dikelompokkan per satuan, overall tertinggi di atas. Tap nama untuk melihat grafiknya.');
@@ -49,7 +88,7 @@ function summary(s,rows){
       const tr=add(tb,'tr'),td=add(tr,'td',r.name.replace(/^coba[ _]fft_|\.csv$/gi,''));
       td.style.cssText='text-align:left;word-break:break-word;color:var(--ac)';
       td.onclick=()=>r.el.scrollIntoView({behavior:'smooth'});
-      [r.overall.toFixed(3),r.peak?r.peak[0]:'-',r.peak?r.peak[1].toFixed(4):'-'].forEach(v=>add(tr,'td',v));
+      [r.overall.toFixed(3),r.peak?r.peak[0]:'-',r.peak?r.peak[1].toFixed(4):'-'].forEach((v,i)=>{const c=add(tr,'td',v);if(!i)warnai(c,r.unit,r.overall)});
     });
   }
 }
@@ -68,12 +107,16 @@ function parse(t){
 function show(name,{info,pts}){
   const unit=info['Y-axis Units']||'',s=add(out,'section');
   add(s,'h2',name);
-  add(s,'p','Overall: '+(+info.Overall).toFixed(3)+' '+unit);
+  const ov=add(s,'p','Overall: '+(+info.Overall).toFixed(3)+' '+unit);
+  ov.style.cssText='padding:4px 8px;border-radius:6px';
+  warnai(ov,unit,+info.Overall);
   const lab=add(s,'p','Rentang: '),sel=add(lab,'select'),max=pts[pts.length-1][0];
   [200,500,1000,2000].filter(v=>v<max).concat(max).forEach(v=>sel.add(new Option('0–'+v+' Hz',v)));
   sel.value=unit.includes('mm/s')&&max>200?200:max;
   const cv=add(s,'canvas'),read=add(s,'p','Sentuh grafik untuk membaca nilai.');
   const peaks=pts.filter((p,i)=>i>0&&i<pts.length-1&&p[0]>=5&&p[1]>pts[i-1][1]&&p[1]>=pts[i+1][1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const orde=add(s,'p','');
+  const brg=add(s,'p','');
   const tb=add(s,'table'),h=add(tb,'tr');
   ['Hz','cpm',unit].forEach(v=>add(h,'th',v));
   peaks.forEach(p=>{const r=add(tb,'tr');[p[0],Math.round(p[0]*60),p[1].toFixed(4)].forEach(v=>add(r,'td',v))});
@@ -94,6 +137,32 @@ function show(name,{info,pts}){
     }
     g.strokeStyle=css('--ac');g.lineWidth=1.5;g.beginPath();
     v.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke();
+    const f1=+rpmIn.value/60,step=pts[1]?pts[1][0]-pts[0][0]:1,info1=[];
+    if(f1>0)for(let n=1;n<=3;n++){
+      const f=f1*n;
+      const dekat=pts.filter(p=>Math.abs(p[0]-f)<=step);
+      if(dekat.length)info1.push(n+'x ('+(+f.toFixed(1))+' Hz): '+Math.max(...dekat.map(p=>p[1])).toFixed(4));
+      if(f>lim)continue;
+      g.strokeStyle=g.fillStyle=['#d9480f','#2b8a3e','#9c36b5'][n-1];g.lineWidth=1;g.setLineDash([4,3]);
+      g.beginPath();g.moveTo(X(f),10);g.lineTo(X(f),H-22);g.stroke();g.setLineDash([]);
+      g.textAlign='left';g.fillText(n+'x',X(f)+3,10+n*11);
+    }
+    orde.textContent=info1.join(' | ');
+    const info2=[];
+    if(f1>0&&unit.includes('gE'))BRG.forEach((k,j)=>{
+      const f=+el(k).value*f1;
+      if(!(f>0))return;
+      const dekat=pts.filter(p=>Math.abs(p[0]-f)<=step);
+      if(dekat.length)info2.push(k+' ('+(+f.toFixed(1))+' Hz): '+Math.max(...dekat.map(p=>p[1])).toFixed(4));
+      g.strokeStyle=g.fillStyle=['#c2255c','#0c8599','#e67700','#5c940d'][j];g.lineWidth=1;
+      for(let h=1;h<=3&&f*h<=lim;h++){
+        g.setLineDash(h==1?[]:[2,4]);
+        g.beginPath();g.moveTo(X(f*h),10);g.lineTo(X(f*h),H-22);g.stroke();
+      }
+      g.setLineDash([]);g.textAlign='left';
+      if(f<=lim)g.fillText(k,X(f)+3,H-30-j*11);
+    });
+    brg.textContent=info2.join(' | ');
     if(cur&&cur[0]<=lim){g.strokeStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke()}
   }
   function touch(e){
@@ -103,7 +172,7 @@ function show(name,{info,pts}){
     draw();
   }
   cv.onpointerdown=cv.onpointermove=touch;
-  sel.onchange=draw;addEventListener('resize',draw);draw();
+  sel.onchange=draw;addEventListener('resize',()=>cv.isConnected&&draw());draw();
   return{name,unit,overall:+info.Overall,peak:peaks[0],el:s};
 }
 </script>
