@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Harvestar SKF</title>
+<meta name="claude:search" content="Aplikasi untuk membuka file CSV spektrum getaran SKF di HP. Pilih file, lihat grafik, puncak tertinggi, dan nilai di titik yang disentuh.">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--fg:#16202a;--mut:#66727f;--line:#d8dee4;--ac:#0b6bcb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#11161c;--card:#1a222b;--fg:#e8edf2;--mut:#9aa7b4;--line:#2e3945;--ac:#5aaeff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#11161c;--card:#1a222b;--fg:#e8edf2;--mut:#9aa7b4;--line:#2e3945;--ac:#5aaeff;color-scheme:dark}
+body{margin:0;padding:14px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 10px}
+label.btn{display:block;text-align:center;background:var(--ac);color:#fff;padding:13px;border-radius:10px;font-weight:600}
+input[type=file]{display:none}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px}
+h2{font-size:14px;margin:0 0 4px;word-break:break-all}
+p{margin:4px 0;color:var(--mut)}
+canvas{width:100%;height:240px;touch-action:pan-y}
+select{font:inherit;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{border-top:1px solid var(--line);padding:5px;text-align:right}
+</style>
+</head>
+<body>
+<h1>Harvestar SKF</h1>
+<label class="btn">Pilih file CSV<input id="f" type="file" multiple></label>
+<p>File hanya dibaca di HP ini, tidak dikirim ke mana pun.</p>
+<div id="out"></div>
+<script>
+const out=document.getElementById('out');
+document.getElementById('f').onchange=async e=>{
+  out.textContent='';
+  const sum=add(out,'section'),rows=[];
+  for(const file of e.target.files){
+    try{ rows.push(show(file.name,parse(await file.text()))); }
+    catch(err){ const s=add(out,'section'); add(s,'h2',file.name); add(s,'p','File ini tidak bisa dibaca sebagai CSV SKF.'); }
+  }
+  e.target.value='';
+  summary(sum,rows);
+};
+function summary(s,rows){
+  add(s,'h2','Ringkasan');
+  add(s,'p','Dikelompokkan per satuan, overall tertinggi di atas. Tap nama untuk melihat grafiknya.');
+  for(const unit of [...new Set(rows.map(r=>r.unit))]){
+    const tb=add(s,'table'),h=add(tb,'tr');
+    ['File ('+unit+')','Overall','Puncak Hz','Nilai puncak'].forEach(v=>add(h,'th',v));
+    rows.filter(r=>r.unit===unit).sort((a,b)=>b.overall-a.overall).forEach(r=>{
+      const tr=add(tb,'tr'),td=add(tr,'td',r.name.replace(/^coba[ _]fft_|\.csv$/gi,''));
+      td.style.cssText='text-align:left;word-break:break-word;color:var(--ac)';
+      td.onclick=()=>r.el.scrollIntoView({behavior:'smooth'});
+      [r.overall.toFixed(3),r.peak?r.peak[0]:'-',r.peak?r.peak[1].toFixed(4):'-'].forEach(v=>add(tr,'td',v));
+    });
+  }
+}
+function add(p,tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;p.appendChild(el);return el}
+function parse(t){
+  const info={},pts=[];let data=false;
+  for(const line of t.split(/\r?\n/)){
+    const c=line.split(',');
+    if(c[0]==='X-Axis'){data=true;continue}
+    if(data){const x=parseFloat(c[0]),y=parseFloat(c[1]);if(isFinite(x)&&isFinite(y))pts.push([x,y])}
+    else if(c[0])info[c[0]]=c[1];
+  }
+  if(!pts.length)throw 1;
+  return{info,pts};
+}
+function show(name,{info,pts}){
+  const unit=info['Y-axis Units']||'',s=add(out,'section');
+  add(s,'h2',name);
+  add(s,'p','Overall: '+(+info.Overall).toFixed(3)+' '+unit);
+  const lab=add(s,'p','Rentang: '),sel=add(lab,'select'),max=pts[pts.length-1][0];
+  [200,500,1000,2000].filter(v=>v<max).concat(max).forEach(v=>sel.add(new Option('0–'+v+' Hz',v)));
+  sel.value=unit.includes('mm/s')&&max>200?200:max;
+  const cv=add(s,'canvas'),read=add(s,'p','Sentuh grafik untuk membaca nilai.');
+  const peaks=pts.filter((p,i)=>i>0&&i<pts.length-1&&p[0]>=5&&p[1]>pts[i-1][1]&&p[1]>=pts[i+1][1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const tb=add(s,'table'),h=add(tb,'tr');
+  ['Hz','cpm',unit].forEach(v=>add(h,'th',v));
+  peaks.forEach(p=>{const r=add(tb,'tr');[p[0],Math.round(p[0]*60),p[1].toFixed(4)].forEach(v=>add(r,'td',v))});
+  let cur=null;
+  function draw(){
+    const w=cv.clientWidth,H=240,d=devicePixelRatio||1;
+    cv.width=w*d;cv.height=H*d;
+    const g=cv.getContext('2d');g.scale(d,d);
+    const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n);
+    const lim=+sel.value,v=pts.filter(p=>p[0]<=lim),top=Math.max(...v.map(p=>p[1]))*1.1||1;
+    const X=x=>42+x/lim*(w-52),Y=y=>H-22-y/top*(H-32);
+    g.font='11px system-ui';g.fillStyle=css('--mut');g.strokeStyle=css('--line');
+    for(let i=0;i<=4;i++){
+      const y=top*i/4,x=lim*i/4;
+      g.beginPath();g.moveTo(42,Y(y));g.lineTo(w-10,Y(y));g.stroke();
+      g.textAlign='right';g.fillText(+y.toPrecision(2),38,Y(y)+4);
+      g.textAlign=i==4?'right':'center';g.fillText(+x.toFixed(0),X(x),H-6);
+    }
+    g.strokeStyle=css('--ac');g.lineWidth=1.5;g.beginPath();
+    v.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke();
+    if(cur&&cur[0]<=lim){g.strokeStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke()}
+  }
+  function touch(e){
+    const r=cv.getBoundingClientRect(),x=(e.clientX-r.left-42)/(r.width-52)*+sel.value;
+    cur=pts.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a);
+    read.textContent=cur[0]+' Hz ('+Math.round(cur[0]*60)+' cpm) = '+cur[1].toFixed(4)+' '+unit;
+    draw();
+  }
+  cv.onpointerdown=cv.onpointermove=touch;
+  sel.onchange=draw;addEventListener('resize',draw);draw();
+  return{name,unit,overall:+info.Overall,peak:peaks[0],el:s};
+}
+</script>
+</body>
+</html>
