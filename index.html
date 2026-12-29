@@ -136,6 +136,13 @@ function show(name,{info,pts}){
   tombol('Zoom +',()=>zoom(.5));tombol('Zoom −',()=>zoom(2));tombol('◀ Geser',()=>jendela(lo-(hi-lo)/2,hi-lo));
   tombol('Geser ▶',()=>jendela(lo+(hi-lo)/2,hi-lo));tombol('‹ Kursor',()=>titik(-1));tombol('Kursor ›',()=>titik(1));
   tombol('Reset',()=>jendela(0,+sel.value));
+  let dasar=0;
+  const daftarH=add(s,'p','');alat.after(daftarH);
+  const th=add(alat,'button','Harmonik');th.style.cssText=alat.firstChild.style.cssText;
+  th.onclick=()=>{
+    if(dasar){dasar=0}else if(cur&&cur[0]>0){dasar=cur[0]}else{read.textContent='Ketuk puncak dulu, lalu tekan Harmonik.';return}
+    th.textContent=dasar?'Hapus harmonik':'Harmonik';draw();
+  };
   const peaks=pts.filter((p,i)=>i>0&&i<pts.length-1&&p[0]>=5&&p[1]>pts[i-1][1]&&p[1]>=pts[i+1][1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const orde=add(s,'p','');
   const brg=add(s,'p','');
@@ -186,6 +193,18 @@ function show(name,{info,pts}){
       if(f>=lo&&f<=hi)g.fillText(k,X(f)+3,H-30-j*11);
     });
     brg.textContent=info2.join(' | ');
+    const info3=[];
+    if(dasar)for(let n=1;n<=10;n++){
+      const f=dasar*n;
+      const nilai=nilaiDi(pts,f,step);
+      if(nilai===null)break;
+      info3.push(n+'x '+(+f.toFixed(1))+' Hz: '+nilai.toFixed(4));
+      if(f<lo||f>hi)continue;
+      g.strokeStyle=g.fillStyle=css('--mut');g.lineWidth=1;g.setLineDash([2,3]);
+      g.beginPath();g.moveTo(X(f),10);g.lineTo(X(f),H-22);g.stroke();g.setLineDash([]);
+      g.textAlign='center';g.fillText(n,X(f),9);
+    }
+    daftarH.textContent=info3.length?'Harmonik dari '+(+dasar.toFixed(1))+' Hz: '+info3.join(' | '):'';
     if(cur&&cur[0]>=lo&&cur[0]<=hi){g.strokeStyle=g.fillStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke();g.beginPath();g.arc(X(cur[0]),Y(cur[1]),3.5,0,7);g.fill()}
   }
   function pilih(p){
