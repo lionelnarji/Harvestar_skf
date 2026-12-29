@@ -253,5 +253,92 @@ $('rpm').addEventListener('input',()=>{if($('gm').value)set('rpm_'+$('gm').value
 daftar();
 })();
 </script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const btn=document.createElement('button');
+btn.textContent='Lihat tren';
+btn.style.cssText='font:inherit;padding:6px 12px;margin:0 0 6px 6px';
+$('gt').after(btn);
+const wadah=document.createElement('div');
+$('out').before(wadah);
+const BLN={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+const WARNA=['#1c7ed6','#d9480f','#2b8a3e','#9c36b5','#0c8599','#c2255c'];
+const waktu=s=>{
+  const m=String(s).match(/(\d+) (\w{3}) (\d{4}) (\d+)[.:](\d+)[.:](\d+)/);
+  return m&&m[2] in BLN?new Date(+m[3],BLN[m[2]],+m[1],+m[4],+m[5],+m[6]).getTime():null;
+};
+const tgl=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short'});
+let gambar=[];
+addEventListener('resize',()=>gambar.forEach(f=>f()));
+['kuning','merah'].forEach(k=>$(k).addEventListener('input',()=>gambar.forEach(f=>f())));
+$('gm').addEventListener('change',()=>{wadah.textContent='';gambar=[]});
+btn.onclick=async()=>{
+  const id=$('gm').value;
+  wadah.textContent='';gambar=[];
+  if(!id){$('gs').textContent='Pilih motor dulu.';return}
+  $('gs').textContent='Memuat tren...';
+  try{
+    const r=await fetch($('gu').value.trim()+'?tren='+encodeURIComponent(id));
+    const data=await r.json();
+    if($('gm').value!==id)return;
+    const unik=new Map();
+    data.forEach(d=>{
+      const t=waktu(d.waktu),titik=(String(d.titik).match(/(?:^|_)(\d[HVA])(?=_|$)/i)||[])[1]||String(d.titik);
+      if(t!==null&&typeof d.nilai==='number')unik.set(d.satuan+'|'+titik+'|'+t,{t,titik,nilai:d.nilai,satuan:d.satuan});
+    });
+    const semua=[...unik.values()].sort((a,b)=>a.t-b.t);
+    [...new Set(semua.map(d=>d.satuan))].sort((a,b)=>b.includes('mm/s')-a.includes('mm/s')).forEach(u=>grafik(id,u,semua.filter(d=>d.satuan===u)));
+    $('gs').textContent=semua.length?'Tren '+id+' ada di bawah.':'Belum ada data tren untuk '+id+'.';
+  }catch(e){$('gs').textContent='Gagal memuat tren. Cek deploy versi baru di Apps Script.'}
+};
+function grafik(id,unit,data){
+  const s=add(wadah,'section');
+  add(s,'h2','Tren '+id+', '+unit);
+  const titik=[...new Set(data.map(d=>d.titik))].sort();
+  const leg=add(s,'p','');
+  titik.forEach((n,i)=>{const x=add(leg,'span','● '+n);x.style.cssText='margin-right:12px;color:'+WARNA[i%6]});
+  const cv=add(s,'canvas');
+  const tb=add(s,'table'),h=add(tb,'tr');
+  ['Titik','Terakhir','Sebelumnya','Ukur terakhir'].forEach(v=>add(h,'th',v));
+  titik.forEach(n=>{
+    const d=data.filter(x=>x.titik===n),a=d[d.length-1],b=d[d.length-2],tr=add(tb,'tr');
+    add(tr,'td',n);
+    warnai(add(tr,'td',a.nilai.toFixed(3)),unit,a.nilai);
+    add(tr,'td',b?b.nilai.toFixed(3):'-');
+    add(tr,'td',tgl(a.t));
+  });
+  function draw(){
+    if(!cv.isConnected)return;
+    const w=cv.clientWidth,H=240,p=devicePixelRatio||1;
+    cv.width=w*p;cv.height=H*p;
+    const g=cv.getContext('2d');g.scale(p,p);
+    const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n);
+    const batas=unit.includes('mm/s')?[[+$('kuning').value,'#f59f00'],[+$('merah').value,'#c92a2a']]:[];
+    const top=Math.max(...data.map(d=>d.nilai),...batas.map(b=>b[0]||0))*1.1||1;
+    const awal=data[0].t,akhir=data[data.length-1].t;
+    const X=t=>akhir>awal?48+(t-awal)/(akhir-awal)*(w-68):w/2,Y=y=>H-22-y/top*(H-32);
+    g.font='11px system-ui';g.fillStyle=css('--mut');g.strokeStyle=css('--line');
+    for(let i=0;i<=4;i++){
+      const y=top*i/4;
+      g.beginPath();g.moveTo(42,Y(y));g.lineTo(w-10,Y(y));g.stroke();
+      g.textAlign='right';g.fillText(+y.toPrecision(2),38,Y(y)+4);
+    }
+    if(akhir>awal){g.textAlign='left';g.fillText(tgl(awal),42,H-6);g.textAlign='right';g.fillText(tgl(akhir),w-10,H-6)}
+    else{g.textAlign='center';g.fillText(tgl(awal),w/2,H-6)}
+    g.setLineDash([5,4]);
+    batas.forEach(([v,c])=>{if(!(v>0))return;g.strokeStyle=c;g.beginPath();g.moveTo(42,Y(v));g.lineTo(w-10,Y(v));g.stroke()});
+    g.setLineDash([]);g.lineWidth=2;
+    titik.forEach((n,i)=>{
+      const d=data.filter(x=>x.titik===n);
+      g.strokeStyle=g.fillStyle=WARNA[i%6];
+      g.beginPath();d.forEach((x,j)=>j?g.lineTo(X(x.t),Y(x.nilai)):g.moveTo(X(x.t),Y(x.nilai)));g.stroke();
+      d.forEach(x=>{g.beginPath();g.arc(X(x.t),Y(x.nilai),3,0,7);g.fill()});
+    });
+  }
+  gambar.push(draw);draw();
+}
+})();
+</script>
 </body>
 </html>
