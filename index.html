@@ -152,10 +152,81 @@ function show(name,{info,pts}){
   const peaks=pts.filter((p,i)=>i>0&&i<pts.length-1&&p[0]>=5&&p[1]>pts[i-1][1]&&p[1]>=pts[i+1][1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const orde=add(s,'p','');
   const brg=add(s,'p','');
+  const ana=add(s,'div');
   const tb=add(s,'table'),h=add(tb,'tr');
   ['Hz','cpm',unit].forEach(v=>add(h,'th',v));
   peaks.forEach(p=>{const r=add(tb,'tr');[p[0],Math.round(p[0]*60),p[1].toFixed(4)].forEach(v=>add(r,'td',v))});
   let cur=null;
+  // Analisa otomatis: aturan sederhana, hasilnya dugaan awal, bukan vonis.
+  // [terverifikasi] = pola umum yang sudah dicocokkan ke beberapa sumber.
+  // [perkiraan umum] = pengetahuan umum yang belum dicek ke sumber.
+  // Ambang di bawah ini bisa diubah.
+  function analisa(){
+    ana.textContent='';
+    const T_DOM=0.9,T_H2=0.5,T_SEDIKIT=0.5,T_BANYAK=0.15,T_BRG=3;
+    const T_MIN=0.2; // mm/s: puncak di bawah ini dianggap noise [perkiraan umum]
+    const isV=unit.includes('mm/s'),isE=unit.includes('gE');
+    if(!isV&&!isE)return;
+    add(ana,'h2','Analisa (dugaan awal, konfirmasi oleh analis)');
+    const f1=+rpmIn.value/60;
+    if(!(f1>0)){add(ana,'p','Isi RPM mesin dulu.');return}
+    const step=pts[1]?pts[1][0]-pts[0][0]:1;
+    const hasil=[];
+    const maks=peaks[0]?peaks[0][1]:0;
+
+    if(isV){
+      const kuning=+el('kuning').value||2.8,overall=+info.Overall;
+      const nil=n=>nilaiDi(pts,f1*n,step)||0;
+      const a1=nil(1),a2=nil(2),a3=nil(3);
+      add(ana,'p','1x: '+a1.toFixed(3)+' | 2x: '+a2.toFixed(3)+' | 3x: '+a3.toFixed(3)+' '+unit);
+      if(overall<kuning){
+        add(ana,'p','Overall '+overall.toFixed(2)+' mm/s masih di bawah batas kuning ('+kuning+'). Tidak ada diagnosa kerusakan; pantau trennya.');
+        return;
+      }
+      const ada=a=>a>=T_MIN;
+      // arah aksial dari nama file: 1A, 2A, atau A
+      const aksial=/(^|[_ -])\d?A([_ .-]|$)/i.test(name);
+      let banyak=0;
+      for(let n=3;n<=10;n++){const a=nil(n);if(ada(a)&&a>=T_BANYAK*a1)banyak++}
+      const dom1=ada(a1)&&a1>=T_DOM*maks;
+
+      if(dom1&&a2<T_SEDIKIT*a1&&banyak<2&&!aksial)
+        hasil.push(['Kemungkinan unbalance: 1x dominan, harmonik kecil.','terverifikasi']);
+      if(ada(a2)&&a2>=T_H2*a1&&(dom1||a2>=T_DOM*maks))
+        hasil.push([aksial?(dom1?'Kemungkinan shaft bengkok atau misalignment sudut: 1x dan 2x tinggi di aksial.':'Kemungkinan misalignment: 2x dominan di aksial.')
+          :'Kemungkinan misalignment: 2x cukup besar. Cek juga arah aksial.','terverifikasi']);
+      if(banyak>=3)
+        hasil.push(['Kemungkinan kelonggaran mekanis: '+banyak+' harmonik antara 3x dan 10x.','terverifikasi']);
+      const sub=f1*0.5>=step*2?nilaiDi(pts,f1*0.5,step):null;
+      if(sub!==null&&ada(sub)&&sub>=T_BANYAK*a1)
+        hasil.push(['Ada puncak sekitar 0.5x: bisa kelonggaran, gesekan, atau oil whirl.','terverifikasi']);
+      const p100=nilaiDi(pts,100,step);
+      if(p100!==null&&ada(p100)&&p100>=T_SEDIKIT*maks&&Math.abs(100-Math.round(100/f1)*f1)>step)
+        hasil.push(['Puncak di 100 Hz (2x frekuensi listrik): kemungkinan masalah elektrik motor.','perkiraan umum']);
+      if(peaks[0]&&ada(maks)){
+        const pf=peaks[0][0],n=Math.round(pf/f1);
+        if((n<1||Math.abs(pf-n*f1)>step)&&Math.abs(pf-100)>step*2)
+          hasil.push(['Puncak tertinggi '+pf+' Hz bukan kelipatan RPM: cek resonansi, sabuk, atau roda gigi.','perkiraan umum']);
+      }
+      if(!hasil.length)hasil.push(['Overall sudah tinggi tapi polanya tidak jelas. Cek baut pondasi, ukur arah H, V, A, dan bandingkan dengan data lama.','perkiraan umum']);
+    }
+
+    if(isE){
+      const nama={BPFO:'cincin luar',BPFI:'cincin dalam',BSF:'elemen bola',FTF:'sangkar'};
+      const med=pts.map(p=>p[1]).sort((a,b)=>a-b)[Math.floor(pts.length/2)]||0;
+      if(!BRG.some(k=>+el(k).value>0)){add(ana,'p','Isi frekuensi bearing dulu untuk diagnosa bearing.');return}
+      const tinggi=f=>{const v=nilaiDi(pts,f,step);return v!==null&&med>0&&v>=T_BRG*med};
+      BRG.forEach(k=>{
+        const f=+el(k).value*f1;
+        if(!(f>0)||!tinggi(f))return;
+        const kuat=tinggi(f*2);
+        const mirip=Math.abs(f-Math.round(f/f1)*f1)<=step;
+        hasil.push([(kuat?'Indikasi kuat':'Kemungkinan')+' kerusakan bearing '+nama[k]+': puncak di '+k+' ('+f.toFixed(1)+' Hz)'+(kuat?' dan harmonik 2x-nya':'')+'.'+(mirip?' Hati-hati, frekuensinya berimpit dengan kelipatan RPM.':''),kuat||mirip?'perkiraan umum':'terverifikasi']);
+      });
+      if(!hasil.length)hasil.push(['Tidak ada puncak menonjol di frekuensi bearing.','perkiraan umum']);
+    }
+    hasil.forEach(([t,tanda])=>add(ana,'p',t+' ['+tanda+']'));
+  }
   function draw(){
     const w=cv.clientWidth,H=240,d=devicePixelRatio||1;
     cv.width=w*d;cv.height=H*d;
@@ -216,6 +287,7 @@ function show(name,{info,pts}){
     }
     daftarH.textContent=info3.length?'Harmonik dari '+(+dasar.toFixed(1))+' Hz: '+info3.join(' | '):'';
     if(cur&&cur[0]>=lo&&cur[0]<=hi){g.strokeStyle=g.fillStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke();g.beginPath();g.arc(X(cur[0]),Y(cur[1]),3.5,0,7);g.fill()}
+    analisa();
   }
   function pilih(p){
     cur=p;
