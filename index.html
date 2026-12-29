@@ -120,6 +120,12 @@ function show(name,{info,pts}){
   const lab=add(s,'p','Rentang: '),sel=add(lab,'select'),max=pts[pts.length-1][0];
   [200,500,1000,2000].filter(v=>v<max).concat(max).forEach(v=>sel.add(new Option('0–'+v+' Hz',v)));
   sel.value=unit.includes('mm/s')&&max>200?200:max;
+  const lb=add(s,'p','Bandingkan: '),bd=add(lb,'select');
+  bd.style.maxWidth='100%';bd.add(new Option('tidak ada',''));
+  for(const [n,d] of files)if(n!==name&&(d.info['Y-axis Units']||'')===unit)bd.add(new Option(n.replace(/\.csv$/i,''),n));
+  if(bd.length<2)add(lb,'span',' (buka juga file pengukuran lain dengan satuan sama)');
+  const ket=add(s,'p','');
+  let lama=null;
   const cv=add(s,'canvas'),read=add(s,'p','Sentuh grafik untuk membaca nilai.'),alat=add(s,'p','');
   let lo=0,hi=+sel.value;
   const tombol=(teks,aksi)=>{const t=add(alat,'button',teks);t.style.cssText='font:inherit;padding:8px 12px;margin:0 6px 6px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)';t.onclick=aksi};
@@ -155,7 +161,7 @@ function show(name,{info,pts}){
     cv.width=w*d;cv.height=H*d;
     const g=cv.getContext('2d');g.scale(d,d);
     const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n);
-    const v=pts.filter(p=>p[0]>=lo&&p[0]<=hi),top=Math.max(...v.map(p=>p[1]))*1.1||1;
+    const v=pts.filter(p=>p[0]>=lo&&p[0]<=hi),vl=lama?lama.pts.filter(p=>p[0]>=lo&&p[0]<=hi):[],top=Math.max(...v.map(p=>p[1]),...vl.map(p=>p[1]))*1.1||1;
     const X=x=>42+(x-lo)/(hi-lo)*(w-52),Y=y=>H-22-y/top*(H-32);
     g.font='11px system-ui';g.fillStyle=css('--mut');g.strokeStyle=css('--line');
     for(let i=0;i<=4;i++){
@@ -163,6 +169,10 @@ function show(name,{info,pts}){
       g.beginPath();g.moveTo(42,Y(y));g.lineTo(w-10,Y(y));g.stroke();
       g.textAlign='right';g.fillText(+y.toPrecision(2),38,Y(y)+4);
       g.textAlign=i==4?'right':'center';g.fillText(+x.toFixed(hi-lo<100?1:0),X(x),H-6);
+    }
+    if(lama){
+      g.strokeStyle='#f08c00';g.lineWidth=1.5;g.beginPath();
+      vl.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke();
     }
     g.strokeStyle=css('--ac');g.lineWidth=1.5;g.beginPath();
     v.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke();
@@ -211,6 +221,11 @@ function show(name,{info,pts}){
     cur=p;
     const f1=+rpmIn.value/60;
     read.textContent=cur[0]+' Hz ('+Math.round(cur[0]*60)+' cpm'+(f1>0?', '+(cur[0]/f1).toFixed(2)+'x':'')+') = '+cur[1].toFixed(4)+' '+unit;
+    if(lama){
+      const q=lama.pts.reduce((a,b)=>Math.abs(b[0]-cur[0])<Math.abs(a[0]-cur[0])?b:a);
+      const step=pts[1]?pts[1][0]-pts[0][0]:1;
+      if(Math.abs(q[0]-cur[0])<=step)read.textContent+=' | pembanding: '+q[1].toFixed(4)+' (selisih '+(cur[1]-q[1]>=0?'+':'')+(cur[1]-q[1]).toFixed(4)+')';
+    }
     draw();
   }
   function touch(e){
@@ -218,7 +233,12 @@ function show(name,{info,pts}){
     pilih(pts.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a));
   }
   cv.onpointerdown=cv.onpointermove=touch;
-  sel.onchange=()=>jendela(0,+sel.value);addEventListener('resize',()=>cv.isConnected&&draw());draw();
+  sel.onchange=()=>jendela(0,+sel.value);
+  bd.onchange=()=>{
+    lama=files.get(bd.value)||null;
+    ket.textContent=lama?'Biru: file ini (overall '+(+info.Overall).toFixed(3)+'). Oranye: pembanding (overall '+(+lama.info.Overall).toFixed(3)+').':'';
+    if(cur)pilih(cur);else draw();
+  };addEventListener('resize',()=>cv.isConnected&&draw());draw();
   return{name,unit,overall:+info.Overall,peak:peaks[0],el:s};
 }
 </script>
