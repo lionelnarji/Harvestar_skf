@@ -120,7 +120,22 @@ function show(name,{info,pts}){
   const lab=add(s,'p','Rentang: '),sel=add(lab,'select'),max=pts[pts.length-1][0];
   [200,500,1000,2000].filter(v=>v<max).concat(max).forEach(v=>sel.add(new Option('0–'+v+' Hz',v)));
   sel.value=unit.includes('mm/s')&&max>200?200:max;
-  const cv=add(s,'canvas'),read=add(s,'p','Sentuh grafik untuk membaca nilai.');
+  const cv=add(s,'canvas'),read=add(s,'p','Sentuh grafik untuk membaca nilai.'),alat=add(s,'p','');
+  let lo=0,hi=+sel.value;
+  const tombol=(teks,aksi)=>{const t=add(alat,'button',teks);t.style.cssText='font:inherit;padding:8px 12px;margin:0 6px 6px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg)';t.onclick=aksi};
+  const jendela=(awal,lebar)=>{
+    const maks=+sel.value,l=Math.min(maks,Math.max(lebar,(pts[1]?pts[1][0]-pts[0][0]:1)*20));
+    lo=Math.min(Math.max(awal,0),maks-l);hi=lo+l;draw();
+  };
+  const zoom=k=>{const l=(hi-lo)*k,t=cur&&cur[0]>=lo&&cur[0]<=hi?cur[0]:(lo+hi)/2;jendela(t-l/2,l)};
+  const titik=n=>{
+    let i=cur?pts.indexOf(cur)+n:pts.findIndex(p=>p[0]>=lo);
+    pilih(pts[Math.min(Math.max(i,0),pts.length-1)]);
+    if(cur[0]<lo||cur[0]>hi)jendela(cur[0]-(hi-lo)/2,hi-lo);
+  };
+  tombol('Zoom +',()=>zoom(.5));tombol('Zoom −',()=>zoom(2));tombol('◀ Geser',()=>jendela(lo-(hi-lo)/2,hi-lo));
+  tombol('Geser ▶',()=>jendela(lo+(hi-lo)/2,hi-lo));tombol('‹ Kursor',()=>titik(-1));tombol('Kursor ›',()=>titik(1));
+  tombol('Reset',()=>jendela(0,+sel.value));
   const peaks=pts.filter((p,i)=>i>0&&i<pts.length-1&&p[0]>=5&&p[1]>pts[i-1][1]&&p[1]>=pts[i+1][1]).sort((a,b)=>b[1]-a[1]).slice(0,5);
   const orde=add(s,'p','');
   const brg=add(s,'p','');
@@ -133,14 +148,14 @@ function show(name,{info,pts}){
     cv.width=w*d;cv.height=H*d;
     const g=cv.getContext('2d');g.scale(d,d);
     const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n);
-    const lim=+sel.value,v=pts.filter(p=>p[0]<=lim),top=Math.max(...v.map(p=>p[1]))*1.1||1;
-    const X=x=>42+x/lim*(w-52),Y=y=>H-22-y/top*(H-32);
+    const v=pts.filter(p=>p[0]>=lo&&p[0]<=hi),top=Math.max(...v.map(p=>p[1]))*1.1||1;
+    const X=x=>42+(x-lo)/(hi-lo)*(w-52),Y=y=>H-22-y/top*(H-32);
     g.font='11px system-ui';g.fillStyle=css('--mut');g.strokeStyle=css('--line');
     for(let i=0;i<=4;i++){
-      const y=top*i/4,x=lim*i/4;
+      const y=top*i/4,x=lo+(hi-lo)*i/4;
       g.beginPath();g.moveTo(42,Y(y));g.lineTo(w-10,Y(y));g.stroke();
       g.textAlign='right';g.fillText(+y.toPrecision(2),38,Y(y)+4);
-      g.textAlign=i==4?'right':'center';g.fillText(+x.toFixed(0),X(x),H-6);
+      g.textAlign=i==4?'right':'center';g.fillText(+x.toFixed(hi-lo<100?1:0),X(x),H-6);
     }
     g.strokeStyle=css('--ac');g.lineWidth=1.5;g.beginPath();
     v.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.stroke();
@@ -149,7 +164,7 @@ function show(name,{info,pts}){
       const f=f1*n;
       const nilai=nilaiDi(pts,f,step);
       if(nilai!==null)info1.push(n+'x ('+(+f.toFixed(1))+' Hz): '+nilai.toFixed(4));
-      if(f>lim)continue;
+      if(f<lo||f>hi)continue;
       g.strokeStyle=g.fillStyle=['#d9480f','#2b8a3e','#9c36b5'][n-1];g.lineWidth=1;g.setLineDash([4,3]);
       g.beginPath();g.moveTo(X(f),10);g.lineTo(X(f),H-22);g.stroke();g.setLineDash([]);
       g.textAlign='left';g.fillText(n+'x',X(f)+3,10+n*11);
@@ -162,24 +177,29 @@ function show(name,{info,pts}){
       const nilai=nilaiDi(pts,f,step);
       if(nilai!==null)info2.push(k+' ('+(+f.toFixed(1))+' Hz): '+nilai.toFixed(4));
       g.strokeStyle=g.fillStyle=['#c2255c','#0c8599','#e67700','#5c940d'][j];g.lineWidth=1;
-      for(let h=1;h<=3&&f*h<=lim;h++){
+      for(let h=1;h<=3&&f*h<=hi;h++){
+        if(f*h<lo)continue;
         g.setLineDash(h==1?[]:[2,4]);
         g.beginPath();g.moveTo(X(f*h),10);g.lineTo(X(f*h),H-22);g.stroke();
       }
       g.setLineDash([]);g.textAlign='left';
-      if(f<=lim)g.fillText(k,X(f)+3,H-30-j*11);
+      if(f>=lo&&f<=hi)g.fillText(k,X(f)+3,H-30-j*11);
     });
     brg.textContent=info2.join(' | ');
-    if(cur&&cur[0]<=lim){g.strokeStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke()}
+    if(cur&&cur[0]>=lo&&cur[0]<=hi){g.strokeStyle=g.fillStyle=css('--fg');g.lineWidth=1;g.beginPath();g.moveTo(X(cur[0]),10);g.lineTo(X(cur[0]),H-22);g.stroke();g.beginPath();g.arc(X(cur[0]),Y(cur[1]),3.5,0,7);g.fill()}
   }
-  function touch(e){
-    const r=cv.getBoundingClientRect(),x=(e.clientX-r.left-42)/(r.width-52)*+sel.value;
-    cur=pts.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a);
-    read.textContent=cur[0]+' Hz ('+Math.round(cur[0]*60)+' cpm) = '+cur[1].toFixed(4)+' '+unit;
+  function pilih(p){
+    cur=p;
+    const f1=+rpmIn.value/60;
+    read.textContent=cur[0]+' Hz ('+Math.round(cur[0]*60)+' cpm'+(f1>0?', '+(cur[0]/f1).toFixed(2)+'x':'')+') = '+cur[1].toFixed(4)+' '+unit;
     draw();
   }
+  function touch(e){
+    const r=cv.getBoundingClientRect(),x=lo+(e.clientX-r.left-42)/(r.width-52)*(hi-lo);
+    pilih(pts.reduce((a,b)=>Math.abs(b[0]-x)<Math.abs(a[0]-x)?b:a));
+  }
   cv.onpointerdown=cv.onpointermove=touch;
-  sel.onchange=draw;addEventListener('resize',()=>cv.isConnected&&draw());draw();
+  sel.onchange=()=>jendela(0,+sel.value);addEventListener('resize',()=>cv.isConnected&&draw());draw();
   return{name,unit,overall:+info.Overall,peak:peaks[0],el:s};
 }
 </script>
