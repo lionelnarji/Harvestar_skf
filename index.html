@@ -260,6 +260,10 @@ const btn=document.createElement('button');
 btn.textContent='Lihat tren';
 btn.style.cssText='font:inherit;padding:6px 12px;margin:0 0 6px 6px';
 $('gt').after(btn);
+const mode=document.createElement('select');
+mode.add(new Option('Tren harian','hari'));mode.add(new Option('Tren per jam','jam'));
+mode.style.cssText='margin:0 0 6px 6px';
+btn.after(mode);
 const wadah=document.createElement('div');
 $('out').before(wadah);
 const BLN={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
@@ -269,11 +273,13 @@ const waktu=s=>{
   return m&&m[2] in BLN?new Date(+m[3],BLN[m[2]],+m[1],+m[4],+m[5],+m[6]).getTime():null;
 };
 const tgl=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short'});
+const label=t=>mode.value==='jam'?tgl(t)+' '+new Date(t).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):tgl(t);
 let gambar=[];
 addEventListener('resize',()=>gambar.forEach(f=>f()));
 ['kuning','merah'].forEach(k=>$(k).addEventListener('input',()=>gambar.forEach(f=>f())));
 const tutup=()=>{wadah.textContent='';gambar=[];btn.textContent='Lihat tren'};
 $('gm').addEventListener('change',tutup);
+mode.onchange=()=>{if(wadah.childElementCount){tutup();btn.click()}};
 btn.onclick=async()=>{
   if(wadah.childElementCount){tutup();$('gs').textContent='Tren disembunyikan.';return}
   const id=$('gm').value;
@@ -290,15 +296,17 @@ btn.onclick=async()=>{
       if(t!==null&&typeof d.nilai==='number')unik.set(d.satuan+'|'+titik+'|'+t,{t,titik,nilai:d.nilai,satuan:d.satuan});
     });
     const urut=[...unik.values()].sort((a,b)=>a.t-b.t);
-    // jeda ukur di bawah 1 jam dianggap satu sesi, supaya titiknya sejajar
+    // harian: satu titik per tanggal; per jam: jeda di bawah 30 menit dianggap satu sesi
     let awalSesi=0,sebelum=-Infinity;
     const sesi=new Map();
     urut.forEach(d=>{
-      if(d.t-sebelum>36e5)awalSesi=d.t;
+      if(mode.value==='hari')awalSesi=new Date(d.t).setHours(0,0,0,0);
+      else if(d.t-sebelum>18e5)awalSesi=d.t;
       sebelum=d.t;d.t=awalSesi;
       sesi.set(d.satuan+'|'+d.titik+'|'+d.t,d);
     });
-    const semua=[...sesi.values()];
+    const kolom=[...new Set([...sesi.values()].map(d=>d.t))].slice(-30);
+    const semua=[...sesi.values()].filter(d=>d.t>=kolom[0]);
     [...new Set(semua.map(d=>d.satuan))].sort((a,b)=>b.includes('mm/s')-a.includes('mm/s')).forEach(u=>grafik(id,u,semua.filter(d=>d.satuan===u)));
     if(semua.length)btn.textContent='Sembunyikan tren';
     $('gs').textContent=semua.length?'Tren '+id+' ada di bawah.':'Belum ada data tren untuk '+id+'.';
@@ -318,7 +326,7 @@ function grafik(id,unit,data){
     add(tr,'td',n);
     warnai(add(tr,'td',a.nilai.toFixed(3)),unit,a.nilai);
     add(tr,'td',b?b.nilai.toFixed(3):'-');
-    add(tr,'td',tgl(a.t));
+    add(tr,'td',label(a.t));
   });
   function draw(){
     if(!cv.isConnected)return;
@@ -329,15 +337,17 @@ function grafik(id,unit,data){
     const batas=unit.includes('mm/s')?[[+$('kuning').value,'#f59f00'],[+$('merah').value,'#c92a2a']]:[];
     const top=Math.max(...data.map(d=>d.nilai),...batas.map(b=>b[0]||0))*1.1||1;
     const awal=data[0].t,akhir=data[data.length-1].t;
-    const X=t=>akhir>awal?48+(t-awal)/(akhir-awal)*(w-68):w/2,Y=y=>H-22-y/top*(H-32);
+    const kol=[...new Set(data.map(d=>d.t))];
+    // per jam: jarak antar sesi dibuat sama rata supaya tidak berdempetan
+    const X=t=>akhir>awal?48+(mode.value==='jam'?kol.indexOf(t)/(kol.length-1):(t-awal)/(akhir-awal))*(w-68):w/2,Y=y=>H-22-y/top*(H-32);
     g.font='11px system-ui';g.fillStyle=css('--mut');g.strokeStyle=css('--line');
     for(let i=0;i<=4;i++){
       const y=top*i/4;
       g.beginPath();g.moveTo(42,Y(y));g.lineTo(w-10,Y(y));g.stroke();
       g.textAlign='right';g.fillText(+y.toPrecision(2),38,Y(y)+4);
     }
-    if(akhir>awal){g.textAlign='left';g.fillText(tgl(awal),42,H-6);g.textAlign='right';g.fillText(tgl(akhir),w-10,H-6)}
-    else{g.textAlign='center';g.fillText(tgl(awal),w/2,H-6)}
+    if(akhir>awal){g.textAlign='left';g.fillText(label(awal),42,H-6);g.textAlign='right';g.fillText(label(akhir),w-10,H-6)}
+    else{g.textAlign='center';g.fillText(label(awal),w/2,H-6)}
     g.setLineDash([5,4]);
     batas.forEach(([v,c])=>{if(!(v>0))return;g.strokeStyle=c;g.beginPath();g.moveTo(42,Y(v));g.lineTo(w-10,Y(v));g.stroke()});
     g.setLineDash([]);g.lineWidth=2;
