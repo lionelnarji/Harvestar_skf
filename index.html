@@ -272,10 +272,12 @@ const tgl=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short'
 let gambar=[];
 addEventListener('resize',()=>gambar.forEach(f=>f()));
 ['kuning','merah'].forEach(k=>$(k).addEventListener('input',()=>gambar.forEach(f=>f())));
-$('gm').addEventListener('change',()=>{wadah.textContent='';gambar=[]});
+const tutup=()=>{wadah.textContent='';gambar=[];btn.textContent='Lihat tren'};
+$('gm').addEventListener('change',tutup);
 btn.onclick=async()=>{
+  if(wadah.childElementCount){tutup();$('gs').textContent='Tren disembunyikan.';return}
   const id=$('gm').value;
-  wadah.textContent='';gambar=[];
+  tutup();
   if(!id){$('gs').textContent='Pilih motor dulu.';return}
   $('gs').textContent='Memuat tren...';
   try{
@@ -289,6 +291,7 @@ btn.onclick=async()=>{
     });
     const semua=[...unik.values()].sort((a,b)=>a.t-b.t);
     [...new Set(semua.map(d=>d.satuan))].sort((a,b)=>b.includes('mm/s')-a.includes('mm/s')).forEach(u=>grafik(id,u,semua.filter(d=>d.satuan===u)));
+    if(semua.length)btn.textContent='Sembunyikan tren';
     $('gs').textContent=semua.length?'Tren '+id+' ada di bawah.':'Belum ada data tren untuk '+id+'.';
   }catch(e){$('gs').textContent='Gagal memuat tren. Cek deploy versi baru di Apps Script.'}
 };
