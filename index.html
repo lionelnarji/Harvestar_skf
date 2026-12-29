@@ -274,22 +274,23 @@ const waktu=s=>{
 };
 const tgl=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short'});
 const label=t=>mode.value==='jam'?tgl(t)+' '+new Date(t).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):tgl(t);
-let gambar=[];
+let gambar=[],urutan=0;
 addEventListener('resize',()=>gambar.forEach(f=>f()));
 ['kuning','merah'].forEach(k=>$(k).addEventListener('input',()=>gambar.forEach(f=>f())));
-const tutup=()=>{wadah.textContent='';gambar=[];btn.textContent='Lihat tren'};
+const tutup=()=>{urutan++;wadah.textContent='';gambar=[];btn.textContent='Lihat tren'};
 $('gm').addEventListener('change',tutup);
 mode.onchange=()=>{if(wadah.childElementCount){tutup();btn.click()}};
 btn.onclick=async()=>{
   if(wadah.childElementCount){tutup();$('gs').textContent='Tren disembunyikan.';return}
   const id=$('gm').value;
   tutup();
+  const ke=urutan; // hanya permintaan terakhir yang boleh menggambar
   if(!id){$('gs').textContent='Pilih motor dulu.';return}
   $('gs').textContent='Memuat tren...';
   try{
     const r=await fetch($('gu').value.trim()+'?tren='+encodeURIComponent(id));
     const data=await r.json();
-    if($('gm').value!==id)return;
+    if(ke!==urutan)return;
     const unik=new Map();
     data.forEach(d=>{
       const t=waktu(d.waktu),titik=(String(d.titik).match(/(?:^|_)(\d[HVA])(?=_|$)/i)||[])[1]||String(d.titik);
@@ -310,7 +311,7 @@ btn.onclick=async()=>{
     [...new Set(semua.map(d=>d.satuan))].sort((a,b)=>b.includes('mm/s')-a.includes('mm/s')).forEach(u=>grafik(id,u,semua.filter(d=>d.satuan===u)));
     if(semua.length)btn.textContent='Sembunyikan tren';
     $('gs').textContent=semua.length?'Tren '+id+' ada di bawah.':'Belum ada data tren untuk '+id+'.';
-  }catch(e){$('gs').textContent='Gagal memuat tren. Cek deploy versi baru di Apps Script.'}
+  }catch(e){if(ke===urutan)$('gs').textContent='Gagal memuat tren. Cek deploy versi baru di Apps Script.'}
 };
 function grafik(id,unit,data){
   const s=add(wadah,'section');
